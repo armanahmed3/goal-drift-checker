@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goal Drift Checker — Long-Horizon Agent Goal Plan Audit</title>
+<style>
+*{box-sizing:border-box}body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0}
+header{background:linear-gradient(135deg,#0b1220,#1e1b4b 55%,#4f46e5);color:#fff;border-radius:20px;margin:20px auto;max-width:1180px;padding:40px 36px;box-shadow:0 18px 44px rgba(2,6,23,.35)}
+.eyebrow{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.85}
+h1{font-size:34px;font-weight:800;margin:10px 0}header p{font-size:15.5px;max-width:760px;line-height:1.55;opacity:.94}
+.chip{display:inline-block;border:1px solid #ffffff66;border-radius:999px;padding:5px 12px;margin:4px 4px 0 0;font-size:13px}
+.wrap{max-width:1180px;margin:auto;padding:0 20px 28px}.grid{display:grid;grid-template-columns:5fr 6fr;gap:20px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:18px;padding:24px;box-shadow:0 6px 24px rgba(2,6,23,.06)}
+.card h2{margin:0 0 6px;font-size:19px}.hint{color:#64748b;font-size:14px;margin:0 0 14px;line-height:1.5}
+textarea{width:100%;min-height:260px;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.5}
+button{background:#4f46e5;color:#fff;border:0;border-radius:12px;padding:13px 20px;font-weight:700;cursor:pointer;font-size:15px;box-shadow:0 8px 22px #4f46e559}
+button.secondary{background:#e2e8f0;color:#0f172a;box-shadow:none}button:hover{filter:brightness(1.07)}
+.badge{border-radius:14px;padding:16px 18px;font-weight:700;font-size:17px;margin-bottom:14px;line-height:1.45}
+.badge-good{background:#ecfdf5;color:#065f46}.badge-warn{background:#fffbeb;color:#92400e}.badge-bad{background:#fff1f2;color:#9f1239}.badge-idle{background:#f1f5f9;color:#334155}
+pre{white-space:pre-wrap;background:#0b1220;color:#e5e7eb;padding:16px;border-radius:12px;max-height:460px;overflow:auto;font-size:13px;line-height:1.55}
+footer{color:#475569;font-size:14px;margin-top:22px;line-height:1.6}a{color:#4f46e5;font-weight:600}
+</style></head><body>
+<header><div class="eyebrow">Long-Horizon Agents · Goal Drift · AI Engineering</div><h1>🧭 Goal Drift Checker</h1><p>Audit a long-horizon personal or agent goal plan for drift: overdue checkpoints, stale assumptions, current focus that no longer matches the original goal, missing kill criteria and review dates.</p>
+<span class="chip">Goal health 0–100</span><span class="chip">Stale-assumption flags</span><span class="chip">Runs in your browser</span><span class="chip">No API keys</span></header>
+<div class="wrap"><div class="grid">
+<section class="card"><h2>1 · Paste a goal plan</h2><p class="hint">JSON plan: goal, current_focus, checkpoints, assumptions, kill_criteria, review_date, success_metric. The example is a fictional clinic-agent goal that drifted.</p>
+<button class="secondary" onclick="loadExample()">Load the example</button><br><br>
+<textarea id="input" aria-label="Input JSON" placeholder="Load the example, or paste your own JSON here."></textarea><br><br>
+<button onclick="run()">🧭 Check for drift</button></section>
+<section class="card"><h2>2 · Verdict</h2><p class="hint">Verdict first, then every drift signal found. The full CLI adds CI exit codes.</p>
+<div id="badge" class="badge badge-idle">Load the example, then run the check.</div>
+<pre id="out">Your report will appear here.</pre></section>
+</div>
+<footer>Built by <b>Arman Ahmed</b> · AI Engineering, Karachi · <a href="https://github.com/armanahmed3/goal-drift-checker">GitHub repo — star / fork</a><br>
+Runs fully in this Space · No API keys · Nothing you enter is stored or uploaded.</footer></div>
+<script>
+const EXAMPLE = {"activities": ["Cutting product videos", "Posting daily clips", "Pitching sponsors"], "as_of": "2026-12-28", "assumptions": [{"last_checked": "2026-10-05", "text": "Dental clinics in Karachi answer patients on WhatsApp"}, {"last_checked": "2026-12-20", "text": "Clinics will pay monthly for automated booking"}], "checkpoints": [{"due": "2026-10-20", "evidence": "Interview notes file (fictional)", "name": "Interview 5 dental clinic owners", "status": "done"}, {"due": "2026-11-15", "name": "Working booking demo", "status": "in progress"}, {"due": "2026-12-15", "name": "First paying clinic", "status": "not started"}], "current_focus": "Editing viral short videos and chasing brand deals", "goal": "Launch an AI receptionist for dental clinics that books appointments and answers price questions on WhatsApp", "kill_criteria": "", "note": "Fictional long-horizon goal plan.", "review_date": "2026-12-01", "started_at": "2026-10-01", "success_metric": "3 paying dental clinics using the receptionist weekly"};
+function loadExample(){document.getElementById('input').value=JSON.stringify(EXAMPLE,null,2);setBadge('idle','Example loaded — now run the check.');}
+
+const STOP=new Set(['the','and','for','with','that','this','from','into','your','you','are','will','all','any','per','via','goal','plan','build','make','get','new']);
+function parseDate(v){const d=new Date(String(v||'').slice(0,10));return isNaN(d)?null:d;}
+function keywords(t){return new Set((String(t||'').toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!STOP.has(w)));}
+function run(){const p=parseInput();if(!p)return;
+ const asOf=parseDate(p.as_of)||new Date(),goal=String(p.goal||''),flags=[];let score=0;
+ const checkpoints=(p.checkpoints||[]).filter(c=>c&&typeof c==='object');
+ const overdue=[],unevidenced=[];
+ if(!checkpoints.length)flags.push('no checkpoints — a long-horizon plan with no checkpoints cannot be caught drifting');
+ else{let healthy=0;checkpoints.forEach(c=>{const due=parseDate(c.due);
+   const done=['done','complete','completed'].includes(String(c.status||'').toLowerCase());
+   if(done&&!c.evidence)unevidenced.push(String(c.name||'(unnamed)'));
+   else if(!done&&due&&due<asOf)overdue.push(String(c.name||'(unnamed)'));else healthy++;});
+  score+=30*healthy/checkpoints.length;}
+ overdue.forEach(n=>flags.push('checkpoint overdue and not done: "'+n+'"'));
+ unevidenced.forEach(n=>flags.push('checkpoint marked done with no evidence: "'+n+'"'));
+ const assumptions=(p.assumptions||[]).filter(a=>a&&typeof a==='object');const stale=[];
+ if(!assumptions.length)flags.push('no assumptions recorded — the plan rests on things nobody wrote down');
+ else{let fresh=0;assumptions.forEach(a=>{const checked=parseDate(a.last_checked);
+   if(!checked||(asOf-checked)/86400000>30)stale.push(String(a.text||'(unnamed assumption)'));else fresh++;});
+  score+=20*fresh/assumptions.length;}
+ stale.forEach(t=>flags.push('stale assumption (not re-checked in 30 days): "'+t+'"'));
+ const goalWords=keywords(goal);
+ const focusWords=keywords([String(p.current_focus||'')].concat((p.activities||[]).map(String)).join(' '));
+ const overlap=goalWords.size?[...goalWords].filter(w=>focusWords.has(w)).length/goalWords.size:0;
+ score+=25*Math.min(1,overlap*2);
+ if(!goal)flags.push('no original goal recorded — drift from what?');
+ else if(overlap<0.2)flags.push('current focus barely mentions the original goal (keyword overlap '+Math.round(overlap*100)+'%) — likely drift');
+ else if(overlap<0.35)flags.push('current focus only partly matches the goal (keyword overlap '+Math.round(overlap*100)+'%)');
+ if(String(p.kill_criteria||'').trim())score+=10;
+ else flags.push('no kill criteria — nothing defines when to stop or change direction');
+ const review=parseDate(p.review_date);
+ if(!review)flags.push('no review date — nobody is scheduled to re-check this plan');
+ else if(review<asOf){flags.push('review date '+review.toISOString().slice(0,10)+' already passed as of '+asOf.toISOString().slice(0,10));score+=3;}
+ else score+=10;
+ if(String(p.success_metric||'').trim())score+=5;
+ else flags.push("no success metric — 'working' is undefined");
+ score=Math.max(0,Math.min(100,Math.round(score)));
+ const verdict=score>=80?'ON TRACK':score>=55?'DRIFTING':'LOST';
+ setBadge(verdict==='ON TRACK'?'good':verdict==='DRIFTING'?'warn':'bad',verdict+' — goal health '+score+'/100');
+ const lines=['Goal Drift Checker — '+verdict+' ('+score+'/100, as of '+asOf.toISOString().slice(0,10)+')',
+  'Goal: '+(goal||'(none recorded)'),
+  'Checkpoints: '+checkpoints.length+' ('+overdue.length+' overdue) · stale assumptions: '+stale.length+' · goal/focus overlap: '+Math.round(overlap*100)+'%',''];
+ if(flags.length)flags.forEach(f=>lines.push('- ⚠ '+f));
+ else lines.push('- No drift signals found. Keep the review date.');
+ showReport(lines.join('\n'));}
+
+
+function setBadge(kind,text){const b=document.getElementById('badge');b.className='badge badge-'+kind;b.textContent=text;}
+function showReport(text){document.getElementById('out').textContent=text;}
+function parseInput(){try{return JSON.parse(document.getElementById('input').value);}catch(e){setBadge('bad','That is not valid JSON — load the example to see the expected shape.');showReport(String(e));return null;}}
+loadExample();
+</script></body></html>
